@@ -263,7 +263,11 @@ class EmDocumentationService(BaseService):
             from google import genai
             from google.genai import types as genai_types
 
-            client = genai.Client(api_key=settings.gemini_api_key)
+            # gemini-3-flash-preview is only on v1beta; newer SDKs default to v1.
+            client = genai.Client(
+                api_key=settings.gemini_api_key,
+                http_options=genai_types.HttpOptions(api_version="v1beta"),
+            )
             response = client.models.generate_content(
                 model=settings.gemini_model,
                 contents=prompt,
