@@ -82,6 +82,10 @@ PATIENT_SUMMARY_REFINEMENT_PROMPT = (
 # Max characters to send to Gemini in the prompt (includes instruction + transcript).
 # Keep conservative default; can be overridden with settings.gemini_max_prompt_chars
 DEFAULT_MAX_PROMPT_CHARS = 9000
+# Preview models such as gemini-3-flash-preview are not published on the stable
+# v1 endpoint. Newer google-genai releases default the Developer API to v1,
+# which returns 404 NOT_FOUND for this model. v1beta still serves GA models.
+GEMINI_API_VERSION = "v1beta"
 DEFAULT_MAX_OUTPUT_TOKENS = 512
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 45
 TRIM_PREFIX = "[...truncated older messages...]\n"
@@ -132,7 +136,7 @@ class AIClinicalSummaryService:
         )
         # Lazily create a reusable client for the lifetime of this service instance.
         # Creating a new client per request can add noticeable overhead.
-        self._client = genai.Client(api_key=self._api_key) if self._api_key else None
+        self._client = self._build_client() if self._api_key else None
         # Allow configuration override from settings if present
         self._max_prompt_chars = getattr(settings, "gemini_max_prompt_chars", DEFAULT_MAX_PROMPT_CHARS)
 
@@ -329,11 +333,18 @@ class AIClinicalSummaryService:
             )
         return cleaned or None
 
+    def _build_client(self) -> genai.Client:
+        """Create a Gemini client pinned to the API version that serves this model."""
+        return genai.Client(
+            api_key=self._api_key,
+            http_options=types.HttpOptions(api_version=GEMINI_API_VERSION),
+        )
+
     def _generate_sync(self, prompt: str) -> str:
         """Run Gemini call in a sync context."""
         # Reuse client if available to avoid repeated client initialization overhead.
         if not self._client:
-            self._client = genai.Client(api_key=self._api_key)
+            self._client = self._build_client()
         generation_config = self._build_generation_config()
         attempt = 0
         max_attempts = max(1, self._max_retries + 1)
@@ -391,7 +402,8 @@ class AIClinicalSummaryService:
             # deadline; older versions ignore unsupported fields through the
             # fallback constructor path below.
             "http_options": types.HttpOptions(
-                timeout=int(self._request_timeout_seconds * 1000)
+                api_version=GEMINI_API_VERSION,
+                timeout=int(self._request_timeout_seconds * 1000),
             ),
         }
 
